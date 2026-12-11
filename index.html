@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clipo — Editor de vídeo fácil, en tu navegador</title>
+  <meta name="description" content="Edita vídeos cortos en tu navegador. Sin instalar nada y sin subir tus archivos: todo se queda en tu ordenador.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%238b5cf6'/%3E%3Cstop offset='.55' stop-color='%23d946ef'/%3E%3Cstop offset='1' stop-color='%23f97316'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='18' fill='url(%23g)'/%3E%3Cpath d='M25 19v26l21-13z' fill='white'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ============ Barra superior ============ -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="#fff"/></svg></div>
+      <span class="brand-name">Clipo</span>
+    </div>
+    <div class="project-name">
+      <input id="projectName" value="Mi vídeo" spellcheck="false" aria-label="Nombre del proyecto">
+      <span class="save-status" id="saveStatus"></span>
+    </div>
+
+    <div class="aspect-switch" id="aspectSwitch" role="radiogroup" aria-label="Formato del vídeo">
+      <button data-aspect="16:9" title="Horizontal · YouTube, clase"><span class="ar ar-169"></span>16:9</button>
+      <button data-aspect="9:16" title="Vertical · TikTok, Reels"><span class="ar ar-916"></span>9:16</button>
+      <button data-aspect="1:1" title="Cuadrado · Instagram"><span class="ar ar-11"></span>1:1</button>
+    </div>
+
+    <div class="top-actions">
+      <span class="local-badge" title="Tus archivos nunca salen de tu ordenador"><i data-icon="lock"></i>100% local</span>
+      <div class="menu-wrap">
+        <button class="tool-btn" id="btnProject" title="Guardar, abrir o empezar un proyecto"><i data-icon="folder"></i><span>Proyecto</span><i data-icon="chevron"></i></button>
+        <div class="menu" id="projectMenu" hidden>
+          <button data-pm="save"><span class="mi"><i data-icon="save"></i></span><span><strong>Guardar proyecto</strong><small>Descarga un archivo .clipo con todo, para seguir otro día o en otro ordenador</small></span></button>
+          <button data-pm="open"><span class="mi"><i data-icon="folder"></i></span><span><strong>Abrir proyecto…</strong><small>Carga un archivo .clipo</small></span></button>
+          <button data-pm="new"><span class="mi"><i data-icon="filenew"></i></span><span><strong>Nuevo proyecto</strong><small>Empieza de cero</small></span></button>
+          <div class="menu-note"><i data-icon="check"></i><span>Además, mientras trabajas todo se guarda solo en este navegador. Si cierras la pestaña, al volver seguirá ahí.</span></div>
+        </div>
+      </div>
+      <button class="icon-btn" id="btnUndo" title="Deshacer (Ctrl+Z)" data-icon="undo" disabled></button>
+      <button class="icon-btn" id="btnRedo" title="Rehacer (Ctrl+Shift+Z)" data-icon="redo" disabled></button>
+      <button class="btn-export" id="btnExport"><i data-icon="download"></i>Exportar</button>
+    </div>
+  </header>
+
+  <!-- ============ Zona de trabajo ============ -->
+  <main class="workspace">
+
+    <!-- Panel izquierdo -->
+    <aside class="sidebar panel">
+      <nav class="tabs">
+        <button class="tab active" data-tab="media"><i data-icon="folder"></i>Archivos</button>
+        <button class="tab" data-tab="text"><i data-icon="type"></i>Texto</button>
+      </nav>
+
+      <section class="tab-panel active" id="panel-media">
+        <button class="btn-import" id="btnImport">
+          <span class="bi-icon"><i data-icon="upload"></i></span>
+          <span><strong>Añadir archivos</strong><small>Vídeos, fotos o música</small></span>
+        </button>
+        <div class="media-empty" id="mediaEmpty">
+          <div class="me-icons"><i data-icon="film"></i><i data-icon="image"></i><i data-icon="music"></i></div>
+          <p>Aquí aparecerán tus archivos.</p>
+          <p class="muted">También puedes arrastrarlos desde tu carpeta.</p>
+        </div>
+        <div class="media-grid" id="mediaGrid"></div>
+      </section>
+
+      <section class="tab-panel" id="panel-text">
+        <p class="panel-hint">Pulsa un estilo para añadirlo donde está la línea de reproducción.</p>
+        <div class="text-presets" id="textPresets"></div>
+      </section>
+    </aside>
+
+    <!-- Escenario -->
+    <section class="stage">
+      <div class="preview-wrap" id="previewWrap">
+        <canvas id="preview" width="1280" height="720"></canvas>
+
+        <div class="empty-state" id="emptyState">
+          <div class="es-card">
+            <div class="es-art">
+              <span class="es-blob b1"></span><span class="es-blob b2"></span><span class="es-blob b3"></span>
+              <div class="es-icons"><i data-icon="film"></i><i data-icon="image"></i><i data-icon="music"></i></div>
+            </div>
+            <h1>Haz tu vídeo en un momento</h1>
+            <p>Arrastra aquí tus vídeos, fotos y música<br>o elígelos desde tu ordenador.</p>
+            <div class="es-actions">
+              <button class="btn-primary" id="btnImport2"><i data-icon="upload"></i>Elegir archivos</button>
+              <button class="btn-ghost" id="btnDemo"><i data-icon="sparkle"></i>Probar con un ejemplo</button>
+            </div>
+            <p class="es-privacy"><i data-icon="lock"></i>Nada se sube a internet. Todo pasa en tu navegador.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="transport">
+        <div class="time"><span id="timeCur">0:00.0</span><span class="sep">/</span><span id="timeTotal">0:00.0</span></div>
+        <div class="transport-btns">
+          <button class="icon-btn" id="btnStart" title="Ir al principio (Inicio)" data-icon="back"></button>
+          <button class="play-btn" id="btnPlay" title="Reproducir (Espacio)" data-icon="play"></button>
+          <button class="icon-btn" id="btnEnd" title="Ir al final (Fin)" data-icon="fwd"></button>
+        </div>
+        <div class="transport-right">
+          <div class="vol-wrap" id="volWrap">
+            <button class="icon-btn" id="btnVolume" title="Volumen de la vista previa"></button>
+            <div class="vol-pop" id="volPop" hidden>
+              <span class="vol-val" id="volVal">100%</span>
+              <div class="vol-track" id="volTrack" role="slider" aria-label="Volumen de la vista previa" aria-valuemin="0" aria-valuemax="100" tabindex="0">
+                <div class="vol-fill" id="volFill"></div><div class="vol-thumb" id="volThumb"></div>
+              </div>
+              <button class="vol-mute" id="volMute" title="Silenciar"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel derecho: propiedades -->
+    <aside class="inspector panel" id="inspector"></aside>
+  </main>
+
+  <!-- ============ Línea de tiempo ============ -->
+  <section class="timeline" id="timeline">
+    <div class="tl-toolbar">
+      <div class="tl-tools">
+        <button class="tool-btn" id="btnSplit" title="Dividir en la línea de reproducción (S)"><i data-icon="scissors"></i><span>Dividir</span></button>
+        <button class="tool-btn" id="btnDuplicate" title="Duplicar (Ctrl+D)"><i data-icon="copy"></i><span>Duplicar</span></button>
+        <button class="tool-btn danger" id="btnDelete" title="Eliminar (Supr)"><i data-icon="trash"></i><span>Eliminar</span></button>
+      </div>
+      <div class="tl-hint" id="tlHint">Arrastra los bordes de un clip para recortarlo · arrástralo para cambiar el orden</div>
+      <div class="tl-zoom">
+        <button class="icon-btn sm" id="btnZoomOut" title="Alejar" data-icon="zoomout"></button>
+        <input type="range" id="zoomSlider" min="0" max="100" value="45" aria-label="Zoom de la línea de tiempo">
+        <button class="icon-btn sm" id="btnZoomIn" title="Acercar" data-icon="zoomin"></button>
+        <button class="tool-btn" id="btnFit" title="Ver todo"><i data-icon="fit"></i><span>Ver todo</span></button>
+      </div>
+    </div>
+    <div class="tl-scroll" id="tlScroll">
+      <div class="tl-content" id="tlContent">
+        <div class="tl-row row-ruler"><div class="tl-label"></div><div class="tl-lane" id="tlRuler"></div></div>
+        <div class="tl-row row-text"><div class="tl-label" title="Textos"><i data-icon="type"></i><span class="lbl">Texto</span></div><div class="tl-lane" id="trackText"></div></div>
+        <div class="tl-row row-video"><div class="tl-label" title="Vídeo y fotos"><i data-icon="film"></i><span class="lbl">Vídeo</span></div><div class="tl-lane" id="trackVideo"></div></div>
+        <div id="audioRows"></div>
+        <div class="tl-row row-add" id="rowAdd">
+          <div class="tl-label"><button class="add-track" id="btnAddTrack" title="Añadir otra fila de audio (para voces, efectos…)"><i data-icon="plus"></i>Añadir fila</button></div>
+          <div class="tl-lane add-lane"><span>Suelta aquí para crear una fila nueva</span></div>
+        </div>
+        <div class="drop-marker" id="dropMarker"></div>
+        <div class="playhead" id="playhead"><div class="ph-knob"></div></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Capa al arrastrar archivos -->
+<div class="drop-overlay" id="dropOverlay">
+  <div class="drop-card"><i data-icon="upload"></i><strong>Suelta para añadir</strong><span>Se colocarán al final de tu vídeo</span></div>
+</div>
+
+<!-- Menú flotante (transiciones) -->
+<div class="popover" id="popover" hidden></div>
+
+<!-- Exportar -->
+<div class="modal-backdrop" id="exportModal" hidden>
+  <div class="modal">
+    <button class="modal-close icon-btn" id="exportClose" data-icon="x" title="Cerrar"></button>
+
+    <div class="modal-step" data-step="setup">
+      <div class="modal-head">
+        <div class="mh-icon"><i data-icon="download"></i></div>
+        <div><h2>Exportar vídeo</h2><p class="muted">Se crea en tu ordenador. No se sube a ningún sitio.</p></div>
+      </div>
+      <label class="field"><span>Nombre del archivo</span><input id="exportName" spellcheck="false"></label>
+      <div class="field"><span>Calidad</span>
+        <div class="quality-cards">
+          <button class="q-card active" data-q="720"><strong>HD · 720p</strong><small>Ligero, ideal para compartir</small></button>
+          <button class="q-card" data-q="1080"><strong>Full HD · 1080p</strong><small>Máxima nitidez</small></button>
+        </div>
+      </div>
+      <div class="export-note"><i data-icon="info"></i><span id="exportNote"></span></div>
+      <div class="modal-actions">
+        <button class="btn-ghost" id="exportCancel">Cancelar</button>
+        <button class="btn-primary" id="exportStart"><i data-icon="sparkle"></i>Crear vídeo</button>
+      </div>
+    </div>
+
+    <div class="modal-step" data-step="progress">
+      <h2>Creando tu vídeo…</h2>
+      <p class="muted">Deja esta pestaña abierta y visible hasta que termine.</p>
+      <div class="export-preview"><canvas id="exportPreview"></canvas></div>
+      <div class="progress"><div class="progress-bar" id="exportBar"></div></div>
+      <div class="progress-info"><span id="exportPct">0%</span><span id="exportLeft"></span></div>
+      <div class="modal-actions">
+        <button class="btn-ghost" id="exportAbort">Cancelar</button>
+      </div>
+    </div>
+
+    <div class="modal-step" data-step="done">
+      <div class="done-head"><div class="done-badge"><i data-icon="check"></i></div><h2>¡Tu vídeo está listo!</h2></div>
+      <video class="done-video" id="exportVideo" controls playsinline></video>
+      <div class="modal-actions">
+        <button class="btn-ghost" id="exportBack">Seguir editando</button>
+        <a class="btn-primary" id="exportDownload" download><i data-icon="download"></i><span>Descargar</span></a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toasts"></div>
+<div id="mediaPool" aria-hidden="true"></div>
+<input type="file" id="projectInput" accept=".clipo" hidden>
+<input type="file" id="fileInput" multiple accept="video/*,image/*,audio/*,.mkv,.mov,.m4a" hidden>
+
+<script src="js/state.js"></script>
+<script src="js/media.js"></script>
+<script src="js/player.js"></script>
+<script src="js/timeline.js"></script>
+<script src="js/inspector.js"></script>
+<script src="js/storage.js"></script>
+<script src="js/mp4fix.js"></script>
+<script src="js/export.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
