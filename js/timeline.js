@@ -36,6 +36,12 @@ const Timeline = {
         if (t) { t.muted = !t.muted; commit(); }
         return;
       }
+      const voice = e.target.closest('[data-track-voice]');
+      if (voice) {
+        const t = S.project.audioTracks.find(x => x.id === voice.dataset.trackVoice);
+        if (t) { t.voice = !t.voice; commit(); toast(t.voice ? `«${t.name}» es ahora una fila de voz: la música bajará sola` : `«${t.name}» ya no baja la música`, 'ok', 2500); }
+        return;
+      }
       const del = e.target.closest('[data-track-del]');
       if (del) { this.deleteTrack(del.dataset.trackDel); return; }
       if (e.target.closest('#btnAddTrack')) {
@@ -193,7 +199,7 @@ const Timeline = {
       html += `<div class="clip clip-video ${c.kind} ${isSel ? 'selected' : ''}" data-type="clip" data-id="${c.id}" style="left:${x}px;width:${w}px">
         <div class="thumbs">${this.tiles(c, m, w)}</div>
         ${c.filter && c.filter !== 'none' ? `<span class="clip-fx">✦ ${esc((FILTERS.find(f => f.id === c.filter) || {}).name || '')}</span>` : ''}
-        <div class="clip-info"><span class="clip-name">${esc(m ? m.name : 'Archivo no disponible')}</span><span class="clip-dur">${fmtTime(clipDur(c))}</span></div>
+        <div class="clip-info"><span class="clip-name">${esc(m ? m.name : 'Archivo no disponible')}</span>${(c.speed || 1) !== 1 && c.kind === 'video' ? `<span class="clip-badge">${String(c.speed).replace('.', ',')}×</span>` : ''}<span class="clip-dur">${fmtTime(clipDur(c))}</span></div>
         <div class="handle l" title="Recortar inicio"></div><div class="handle r" title="Recortar final"></div>
       </div>`;
       if (i > 0) {
@@ -214,7 +220,7 @@ const Timeline = {
     for (let i = 0; i < n; i++) {
       let k = 0;
       if (m.kind === 'video') {
-        const t = c.in + (i * tw + tw / 2) / S.pps;
+        const t = c.in + (i * tw + tw / 2) / S.pps * spd(c);
         k = clamp(Math.floor(t / m.duration * m.thumbCount), 0, m.thumbs.length - 1);
       }
       s += `<div class="tile" style="width:${tw}px;background-image:url('${m.thumbs[k]}')"></div>`;
@@ -259,7 +265,7 @@ const Timeline = {
         html += `<div class="clip clip-audio ${isSel ? 'selected' : ''}" data-type="audio" data-id="${it.id}" style="left:${x}px;width:${w}px;top:${top}px;height:${LH - 6}px">
           <canvas data-wave="${it.id}"></canvas>
           ${it.fadeIn ? '<span class="fade-mark in"></span>' : ''}${it.fadeOut ? '<span class="fade-mark out"></span>' : ''}
-          <div class="clip-info">${icon('music')}<span class="clip-name">${esc(m ? m.name : 'Audio')}</span></div>
+          <div class="clip-info">${icon('music')}<span class="clip-name">${esc(m ? m.name : 'Audio')}</span>${(a.speed || 1) !== 1 ? `<span class="clip-badge">${String(a.speed).replace('.', ',')}×</span>` : ''}${a.pitch ? `<span class="clip-badge">tono ${a.pitch > 0 ? '+' : ''}${a.pitch}</span>` : ''}</div>
           <div class="handle l"></div><div class="handle r"></div></div>`;
       }
     }
@@ -267,7 +273,7 @@ const Timeline = {
     if (type === 'audio') {
       for (const cv of $$('canvas[data-wave]', el)) {
         const a = arr.find(o => o.id === cv.dataset.wave);
-        if (a) this.drawWave(cv, a, Math.max(6, (a.out - a.in) * S.pps), LH - 8);
+        if (a) this.drawWave(cv, a, Math.max(6, aDur(a) * S.pps), LH - 8);
       }
     }
   },
@@ -278,7 +284,7 @@ const Timeline = {
     this.audioRows.innerHTML = p.audioTracks.map((tr, ti) => {
       let clips = p.audio.filter(a => a.track === tr.id).map(a => {
         const m = S.media.get(a.mediaId);
-        const x = this.xOf(a.start), w = Math.max(6, (a.out - a.in) * S.pps);
+        const x = this.xOf(a.start), w = Math.max(6, aDur(a) * S.pps);
         const isSel = sel && sel.type === 'audio' && sel.id === a.id;
         return `<div class="clip clip-audio ${isSel ? 'selected' : ''}" data-type="audio" data-id="${a.id}" style="left:${x}px;width:${w}px;top:5px;height:${LH - 10}px">
           <canvas data-wave="${a.id}"></canvas>
@@ -289,7 +295,7 @@ const Timeline = {
       if (!p.audio.length && ti === 0) clips = `<div class="lane-empty small">${icon('music')}Arrastra aquí tus audios: música o voces</div>`;
       return `<div class="tl-row row-audio ${tr.muted ? 'muted' : ''}" data-track="${tr.id}">
         <div class="tl-label" title="${esc(tr.name)} — haz clic en el nombre para cambiarlo">
-          ${icon('music')}
+          <button class="track-voice ${tr.voice ? 'on' : ''}" data-track-voice="${tr.id}" title="${tr.voice ? 'Fila de voz: la música baja sola mientras suena. Pulsa para quitarlo' : 'Pulsa si esta fila es de voz: la música bajará sola mientras suene'}">${icon(tr.voice ? 'mic' : 'music')}</button>
           <input class="track-name" value="${esc(tr.name)}" data-track-name="${tr.id}" spellcheck="false" aria-label="Nombre de la fila">
           <button class="track-btn ${tr.muted ? 'on' : ''}" data-track-mute="${tr.id}" title="${tr.muted ? 'Activar el sonido de esta fila' : 'Silenciar esta fila (también al exportar)'}">${icon(tr.muted ? 'mute' : 'volume')}</button>
           ${p.audioTracks.length > 1 ? `<button class="track-btn del" data-track-del="${tr.id}" title="Eliminar esta fila">${icon('x')}</button>` : ''}
@@ -299,7 +305,7 @@ const Timeline = {
     }).join('');
     for (const cv of $$('canvas[data-wave]', this.audioRows)) {
       const a = p.audio.find(o => o.id === cv.dataset.wave);
-      if (a) this.drawWave(cv, a, Math.max(6, (a.out - a.in) * S.pps), LH - 12);
+      if (a) this.drawWave(cv, a, Math.max(6, aDur(a) * S.pps), LH - 12);
     }
   },
 
@@ -308,7 +314,7 @@ const Timeline = {
     const t = p.audioTracks.find(x => x.id === id);
     if (!t || p.audioTracks.length <= 1) return;
     const items = p.audio.filter(a => a.track === id);
-    if (items.length && !confirm(`¿Eliminar la fila «${t.name}» y ${items.length === 1 ? 'su audio' : 'sus ' + items.length + ' audios'}?`)) return;
+    if (items.length && !confirm(T(`¿Eliminar la fila «${t.name}» y ${items.length === 1 ? 'su audio' : 'sus ' + items.length + ' audios'}?`))) return;
     p.audioTracks = p.audioTracks.filter(x => x.id !== id);
     p.audio = p.audio.filter(a => a.track !== id);
     if (S.selected && !selItem()) S.selected = null;
@@ -329,10 +335,10 @@ const Timeline = {
   /* Bordes de los audios vecinos en la misma fila (para que al recortar no se pisen) */
   neighbours(it, o) {
     let prevEnd = 0, nextStart = Infinity;
-    const st = o.start, en = o.start + o.out - o.in;
+    const st = o.start, en = o.start + aDur(o);
     for (const a of S.project.audio) {
       if (a.id === it.id || a.track !== it.track) continue;
-      const as = a.start, ae = a.start + a.out - a.in;
+      const as = a.start, ae = a.start + aDur(a);
       if (ae <= st + 1e-3) prevEnd = Math.max(prevEnd, ae);
       if (as >= en - 1e-3) nextStart = Math.min(nextStart, as);
     }
@@ -400,7 +406,7 @@ const Timeline = {
     const pts = [0, S.time];
     for (const c of S.project.clips) { pts.push(c.start, c.start + clipDur(c)); }
     for (const x of S.project.texts) if (x.id !== selfId) pts.push(x.start, x.start + x.dur);
-    for (const a of S.project.audio) if (a.id !== selfId) pts.push(a.start, a.start + a.out - a.in);
+    for (const a of S.project.audio) if (a.id !== selfId) pts.push(a.start, a.start + aDur(a));
     return pts;
   },
   snap(t, selfId) {
@@ -463,13 +469,14 @@ const Timeline = {
       if (d.mode === 'move') { this.dragReorder(e, d, dx); return; }
       const m = S.media.get(it.mediaId);
       const maxOut = it.kind === 'video' ? (m ? m.duration : o.out) : 3600;
+      const sp = spd(it);
       if (d.mode === 'trimR') {
-        let out = clamp(o.out + dt, it.in + 0.1, maxOut);
-        const end = it.start + (out - it.in);
-        if (Math.abs(end - S.time) * S.pps < 8) out = clamp(S.time - it.start + it.in, it.in + 0.1, maxOut);
+        let out = clamp(o.out + dt * sp, it.in + 0.1, maxOut);
+        const end = it.start + (out - it.in) / sp;
+        if (Math.abs(end - S.time) * S.pps < 8) out = clamp(it.in + (S.time - it.start) * sp, it.in + 0.1, maxOut);
         it.out = out;
       } else if (it.kind === 'video') {
-        it.in = clamp(o.in + dt, 0, it.out - 0.1);
+        it.in = clamp(o.in + dt * sp, 0, it.out - 0.1);
       } else {
         it.out = clamp(o.out - dt, 0.1, 3600);
       }
@@ -487,7 +494,7 @@ const Timeline = {
       this.hint(`Empieza en ${fmtTime(it.start)} · dura ${fmtTime(it.dur)}`);
     } else {
       const m = S.media.get(it.mediaId);
-      const dur0 = o.out - o.in;
+      const dur0 = aDur(o), sp = spd(o);
       if (d.mode === 'move') {
         // Arriba/abajo: cambia de fila. Izquierda/derecha: cambia el momento. Nunca se pisan.
         const row = this.audioRowAt(e.clientY);
@@ -499,17 +506,17 @@ const Timeline = {
         it.start = st;
       } else if (d.mode === 'trimL') {
         const { prevEnd } = this.neighbours(it, o);
-        const lo = Math.max(-o.in, prevEnd - o.start), hi = dur0 - 0.2;
+        const lo = Math.max(-o.in / sp, prevEnd - o.start), hi = dur0 - 0.2;
         let delta = clamp(dt, lo, hi);
         delta = clamp(this.snap(o.start + delta, it.id) - o.start, lo, hi);
-        it.in = o.in + delta; it.start = o.start + delta;
+        it.in = o.in + delta * sp; it.start = o.start + delta;
       } else {
         const { nextStart } = this.neighbours(it, o);
         const endT = this.snap(o.start + dur0 + dt, it.id);
-        const maxOut = Math.min(m ? m.duration : o.out, o.in + (nextStart - o.start));
-        it.out = clamp(o.out + (endT - (o.start + dur0)), it.in + 0.2, maxOut);
+        const maxOut = Math.min(m ? m.duration : o.out, o.in + (nextStart - o.start) * sp);
+        it.out = clamp(o.out + (endT - (o.start + dur0)) * sp, it.in + 0.2 * sp, maxOut);
       }
-      this.hint(`Empieza en ${fmtTime(it.start)} · dura ${fmtTime(it.out - it.in)}`);
+      this.hint(`Empieza en ${fmtTime(it.start)} · dura ${fmtTime(aDur(it))}`);
     }
     layout();
     this.render();

@@ -32,7 +32,7 @@ const App = {
 
   updateTime(force) {
     const cur = fmtTime(S.time), tot = fmtTime(totalDuration());
-    if (force || cur !== this._cur) { $('#timeCur').textContent = cur; this._cur = cur; }
+    if (force || cur !== this._cur) { $('#timeCur').textContent = cur; $('#fsTime').textContent = cur; this._cur = cur; }
     if (force || tot !== this._tot) { $('#timeTotal').textContent = tot; this._tot = tot; }
   },
 
@@ -62,13 +62,13 @@ const App = {
     const local = t - it.start;
     if (type === 'clip') {
       b.transition = 'none';
-      if (it.kind === 'video') { it.out = it.in + local; b.in = it.out; }
+      if (it.kind === 'video') { it.out = it.in + local * spd(it); b.in = it.out; }
       else { const dur = clipDur(it); it.in = 0; it.out = local; b.in = 0; b.out = dur - local; }
     } else if (type === 'text') {
       const end = it.start + it.dur;
       it.dur = local; b.start = t; b.dur = end - t;
     } else {
-      it.out = it.in + local; b.in = it.out; b.start = t;
+      it.out = it.in + local * spd(it); b.in = it.out; b.start = t;
       it.fadeOut = false; b.fadeIn = false;
     }
     arr.splice(arr.indexOf(it) + 1, 0, b);
@@ -94,7 +94,7 @@ const App = {
     const b = JSON.parse(JSON.stringify(it));
     b.id = uid();
     if (type !== 'clip') b.start = it.start + itemDur(type, it);
-    if (type === 'audio') b.start = fitInTrack(b.track, b.start, b.out - b.in, b.id);
+    if (type === 'audio') b.start = fitInTrack(b.track, b.start, aDur(b), b.id);
     arr.splice(arr.indexOf(it) + 1, 0, b);
     S.selected = { type, id: b.id };
     commit();
@@ -113,6 +113,22 @@ const App = {
     setTimeout(() => { const ta = $('#inspector textarea'); if (ta) { ta.focus(); ta.select(); } }, 30);
   },
 
+  /* Reparte la duración de las fotos para que el vídeo dure lo que la música */
+  fitPhotosToMusic() {
+    const p = S.project;
+    const imgs = p.clips.filter(c => c.kind === 'image');
+    if (!imgs.length || !p.audio.length) return;
+    const voice = new Set((p.audioTracks || []).filter(t => t.voice).map(t => t.id));
+    const music = p.audio.filter(a => !voice.has(a.track));
+    const end = Math.max(...(music.length ? music : p.audio).map(a => a.start + aDur(a)));
+    const fixed = p.clips.filter(c => c.kind !== 'image').reduce((s, c) => s + clipDur(c), 0);
+    const each = (end - fixed) / imgs.length;
+    if (each < 0.5) { toast('La canción es demasiado corta para tantas fotos. Recorta algún vídeo o usa una canción más larga.', 'error', 5000); return; }
+    for (const c of imgs) { c.in = 0; c.out = each; }
+    commit();
+    toast(`Listo: cada foto dura ${each.toFixed(1).replace('.', ',')} s y el vídeo acaba con la canción 🎵`, 'ok', 4000);
+  },
+
   setAspect(a) {
     if (!ASPECTS[a] || S.project.aspect === a) return;
     S.project.aspect = a;
@@ -127,7 +143,8 @@ function renderTextPresets() {
     const cls = t.p.anim === 'type' ? 'st-type' : 'st-' + t.p.style;
     let style = '';
     if (t.p.style === 'caja') style = `background:${t.p.color}`;
-    const sample = t.p.text.length > 22 ? t.p.text.slice(0, 20) + '…' : t.p.text;
+    const txt = T(t.p.text);
+    const sample = txt.length > 22 ? txt.slice(0, 20) + '…' : txt;
     return `<button class="text-preset" data-preset="${i}">
       <div class="tp-sample"><span class="st-sample ${cls}" style="${style}">${esc(sample)}</span></div>
       <div class="tp-meta"><span><strong>${t.name}</strong><br><small>${t.sub}</small></span><span class="tp-add">${icon('plus')}</span></div>
@@ -253,7 +270,17 @@ function setupKeys() {
       if (e.key === 'Escape') e.target.blur();
       return;
     }
+    if (!$('#tour').hidden) {
+      if (e.key === 'Escape') Tour.end();
+      else if (e.key === 'Enter' || e.key === 'ArrowRight') Tour.show(Tour.i + 1);
+      e.preventDefault();
+      return;
+    }
     if (!$('#exportModal').hidden) { if (e.key === 'Escape' && !S.exporting) Exporter.close(); return; }
+    if (Recorder.state === 'rec' || Recorder.state === 'count') {
+      if (e.code === 'Space' || e.key === 'Escape') { e.preventDefault(); Recorder.stop(e.key === 'Escape' && Recorder.state === 'count'); }
+      return;
+    }
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();
     if (e.code === 'Space') { e.preventDefault(); Player.toggle(); }
@@ -282,6 +309,7 @@ function setupKeys() {
 /* ---------- Inicio ---------- */
 document.addEventListener('DOMContentLoaded', () => {
   $$('[data-icon]').forEach(el => el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon)));
+  I18N.init();
 
   Player.init();
   Timeline.init();
@@ -318,6 +346,18 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#btnDuplicate').onclick = () => App.duplicate();
   $('#btnDelete').onclick = () => App.remove();
   setupVolume();
+  Recorder.init();
+  Library.init();
+  Tour.init();
+  for (const b of $$('[data-template]')) b.onclick = () => applyTemplate(b.dataset.template);
+  const wrap = $('#previewWrap');
+  $('#btnFull').onclick = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (wrap.requestFullscreen) wrap.requestFullscreen().catch(() => toast('Este navegador no deja poner pantalla completa.', 'error'));
+  };
+  $('#fsPlay').onclick = e => { e.stopPropagation(); Player.toggle(); };
+  $('#fsExit').onclick = e => { e.stopPropagation(); document.exitFullscreen(); };
+  document.addEventListener('fullscreenchange', () => { setTimeout(() => Player.fit(), 50); });
   for (const t of $$('.tab')) t.onclick = () => App.tab(t.dataset.tab);
   for (const b of $$('#aspectSwitch button')) b.onclick = () => App.setAspect(b.dataset.aspect);
 
@@ -334,4 +374,16 @@ document.addEventListener('DOMContentLoaded', () => {
   Player.ui();
   ProjectIO.init();
   ProjectIO.restore();
+
+  // App instalable y funcionamiento sin internet
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    App.installPrompt = e;
+    $('#pmInstall').hidden = false;
+  });
+  window.addEventListener('appinstalled', () => { $('#pmInstall').hidden = true; App.installPrompt = null; });
+  window.addEventListener('offline', () => toast('Sin conexión: Clipo sigue funcionando con lo que ya tienes.', 'info', 4000));
 });

@@ -6,10 +6,13 @@
   <title>Clipo — Editor de vídeo fácil, en tu navegador</title>
   <meta name="description" content="Edita vídeos cortos en tu navegador. Sin instalar nada y sin subir tus archivos: todo se queda en tu ordenador.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%238b5cf6'/%3E%3Cstop offset='.55' stop-color='%23d946ef'/%3E%3Cstop offset='1' stop-color='%23f97316'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='18' fill='url(%23g)'/%3E%3Cpath d='M25 19v26l21-13z' fill='white'/%3E%3C/svg%3E">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0b0b13">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=7">
 </head>
 <body>
 <div id="app">
@@ -33,12 +36,15 @@
 
     <div class="top-actions">
       <span class="local-badge" title="Tus archivos nunca salen de tu ordenador"><i data-icon="lock"></i>100% local</span>
+      <button class="tool-btn lang-btn" id="btnLang" title="Change language to English"><i data-icon="globe"></i><span>EN</span></button>
       <div class="menu-wrap">
         <button class="tool-btn" id="btnProject" title="Guardar, abrir o empezar un proyecto"><i data-icon="folder"></i><span>Proyecto</span><i data-icon="chevron"></i></button>
         <div class="menu" id="projectMenu" hidden>
           <button data-pm="save"><span class="mi"><i data-icon="save"></i></span><span><strong>Guardar proyecto</strong><small>Descarga un archivo .clipo con todo, para seguir otro día o en otro ordenador</small></span></button>
           <button data-pm="open"><span class="mi"><i data-icon="folder"></i></span><span><strong>Abrir proyecto…</strong><small>Carga un archivo .clipo</small></span></button>
           <button data-pm="new"><span class="mi"><i data-icon="filenew"></i></span><span><strong>Nuevo proyecto</strong><small>Empieza de cero</small></span></button>
+          <button data-pm="install" id="pmInstall" hidden><span class="mi"><i data-icon="download"></i></span><span><strong>Instalar como app</strong><small>Para abrir Clipo como un programa, incluso sin internet</small></span></button>
+          <button data-pm="tour"><span class="mi"><i data-icon="info"></i></span><span><strong>Ver tutorial</strong><small>Un repaso rápido de cómo funciona</small></span></button>
           <div class="menu-note"><i data-icon="check"></i><span>Además, mientras trabajas todo se guarda solo en este navegador. Si cierras la pestaña, al volver seguirá ahí.</span></div>
         </div>
       </div>
@@ -56,6 +62,8 @@
       <nav class="tabs">
         <button class="tab active" data-tab="media"><i data-icon="folder"></i>Archivos</button>
         <button class="tab" data-tab="text"><i data-icon="type"></i>Texto</button>
+        <button class="tab" data-tab="stickers"><i data-icon="smile"></i>Stickers</button>
+        <button class="tab" data-tab="sounds"><i data-icon="wave"></i>Sonidos</button>
       </nav>
 
       <section class="tab-panel active" id="panel-media">
@@ -71,6 +79,16 @@
         <div class="media-grid" id="mediaGrid"></div>
       </section>
 
+      <section class="tab-panel" id="panel-stickers">
+        <p class="panel-hint">Pulsa uno para ponerlo donde está la línea blanca. Luego arrástralo en la vista previa.</p>
+        <div id="stickerGrid"></div>
+      </section>
+
+      <section class="tab-panel" id="panel-sounds">
+        <p class="panel-hint">Escucha con ▶ y pulsa + para añadirlo a tu vídeo.</p>
+        <div id="soundList"></div>
+      </section>
+
       <section class="tab-panel" id="panel-text">
         <p class="panel-hint">Pulsa un estilo para añadirlo donde está la línea de reproducción.</p>
         <div class="text-presets" id="textPresets"></div>
@@ -81,6 +99,13 @@
     <section class="stage">
       <div class="preview-wrap" id="previewWrap">
         <canvas id="preview" width="1280" height="720"></canvas>
+        <div class="countdown" id="countdown" hidden>3</div>
+        <div class="fs-bar" id="fsBar">
+          <button class="play-btn sm" id="fsPlay" title="Reproducir (Espacio)"></button>
+          <span class="fs-time" id="fsTime">0:00.0</span>
+          <button class="icon-btn" id="fsExit" title="Salir de pantalla completa (Esc)" data-icon="x"></button>
+        </div>
+        <div class="rec-panel" id="recPanel" hidden></div>
 
         <div class="empty-state" id="emptyState">
           <div class="es-card">
@@ -93,6 +118,14 @@
             <div class="es-actions">
               <button class="btn-primary" id="btnImport2"><i data-icon="upload"></i>Elegir archivos</button>
               <button class="btn-ghost" id="btnDemo"><i data-icon="sparkle"></i>Probar con un ejemplo</button>
+            </div>
+            <div class="es-templates">
+              <span>o empieza con una plantilla</span>
+              <div>
+                <button data-template="clase"><i data-icon="type"></i>Trabajo de clase</button>
+                <button data-template="tiktok"><i data-icon="film"></i>TikTok / Reels</button>
+                <button data-template="fotos"><i data-icon="image"></i>Presentación de fotos</button>
+              </div>
             </div>
             <p class="es-privacy"><i data-icon="lock"></i>Nada se sube a internet. Todo pasa en tu navegador.</p>
           </div>
@@ -107,6 +140,8 @@
           <button class="icon-btn" id="btnEnd" title="Ir al final (Fin)" data-icon="fwd"></button>
         </div>
         <div class="transport-right">
+          <button class="icon-btn" id="btnFull" title="Pantalla completa" data-icon="expand"></button>
+          <span class="busy-pill" id="pitchBusy" hidden><span class="dot"></span>Ajustando voz…</span>
           <div class="vol-wrap" id="volWrap">
             <button class="icon-btn" id="btnVolume" title="Volumen de la vista previa"></button>
             <div class="vol-pop" id="volPop" hidden>
@@ -132,6 +167,8 @@
         <button class="tool-btn" id="btnSplit" title="Dividir en la línea de reproducción (S)"><i data-icon="scissors"></i><span>Dividir</span></button>
         <button class="tool-btn" id="btnDuplicate" title="Duplicar (Ctrl+D)"><i data-icon="copy"></i><span>Duplicar</span></button>
         <button class="tool-btn danger" id="btnDelete" title="Eliminar (Supr)"><i data-icon="trash"></i><span>Eliminar</span></button>
+        <span class="tl-sep"></span>
+        <button class="tool-btn rec" id="btnRecord" title="Grabar tu voz mientras se reproduce el vídeo"><i data-icon="mic"></i><span>Grabar voz</span></button>
       </div>
       <div class="tl-hint" id="tlHint">Arrastra los bordes de un clip para recortarlo · arrástralo para cambiar el orden</div>
       <div class="tl-zoom">
@@ -177,10 +214,18 @@
         <div><h2>Exportar vídeo</h2><p class="muted">Se crea en tu ordenador. No se sube a ningún sitio.</p></div>
       </div>
       <label class="field"><span>Nombre del archivo</span><input id="exportName" spellcheck="false"></label>
-      <div class="field"><span>Calidad</span>
-        <div class="quality-cards">
-          <button class="q-card active" data-q="720"><strong>HD · 720p</strong><small>Ligero, ideal para compartir</small></button>
-          <button class="q-card" data-q="1080"><strong>Full HD · 1080p</strong><small>Máxima nitidez</small></button>
+      <div class="field"><span>Qué quieres crear</span>
+        <div class="seg export-kind" id="exportKind">
+          <button class="active" data-kind="video"><i data-icon="film"></i>Vídeo</button>
+          <button data-kind="audio"><i data-icon="music"></i>Solo audio</button>
+          <button data-kind="gif"><i data-icon="image"></i>GIF</button>
+        </div>
+      </div>
+      <div class="field" id="exportDest"><span>Para dónde es</span>
+        <div class="quality-cards three">
+          <button class="q-card" data-preset="whatsapp"><strong>WhatsApp</strong><small>Ligero, se envía rápido</small></button>
+          <button class="q-card active" data-preset="normal"><strong>Compartir</strong><small>Buena calidad, para casi todo</small></button>
+          <button class="q-card" data-preset="youtube"><strong>YouTube</strong><small>Máxima calidad (1080p)</small></button>
         </div>
       </div>
       <div class="export-note"><i data-icon="info"></i><span id="exportNote"></span></div>
@@ -191,7 +236,7 @@
     </div>
 
     <div class="modal-step" data-step="progress">
-      <h2>Creando tu vídeo…</h2>
+      <h2 id="exportTitle">Creando tu vídeo…</h2>
       <p class="muted">Deja esta pestaña abierta y visible hasta que termine.</p>
       <div class="export-preview"><canvas id="exportPreview"></canvas></div>
       <div class="progress"><div class="progress-bar" id="exportBar"></div></div>
@@ -202,8 +247,10 @@
     </div>
 
     <div class="modal-step" data-step="done">
-      <div class="done-head"><div class="done-badge"><i data-icon="check"></i></div><h2>¡Tu vídeo está listo!</h2></div>
+      <div class="done-head"><div class="done-badge"><i data-icon="check"></i></div><h2 id="exportDoneTitle">¡Tu vídeo está listo!</h2></div>
       <video class="done-video" id="exportVideo" controls playsinline></video>
+      <img class="done-gif" id="exportGif" alt="Vista previa del GIF" hidden>
+      <audio class="done-audio" id="exportAudio" controls hidden></audio>
       <div class="modal-actions">
         <button class="btn-ghost" id="exportBack">Seguir editando</button>
         <a class="btn-primary" id="exportDownload" download><i data-icon="download"></i><span>Descargar</span></a>
@@ -212,19 +259,27 @@
   </div>
 </div>
 
+<div class="tour" id="tour" hidden></div>
 <div id="toasts"></div>
 <div id="mediaPool" aria-hidden="true"></div>
 <input type="file" id="projectInput" accept=".clipo" hidden>
 <input type="file" id="fileInput" multiple accept="video/*,image/*,audio/*,.mkv,.mov,.m4a" hidden>
 
-<script src="js/state.js"></script>
-<script src="js/media.js"></script>
-<script src="js/player.js"></script>
-<script src="js/timeline.js"></script>
-<script src="js/inspector.js"></script>
-<script src="js/storage.js"></script>
-<script src="js/mp4fix.js"></script>
-<script src="js/export.js"></script>
-<script src="js/main.js"></script>
+<script src="js/state.js?v=7"></script>
+<script src="js/i18n.js?v=7"></script>
+<script src="js/media.js?v=7"></script>
+<script src="js/player.js?v=7"></script>
+<script src="js/timeline.js?v=7"></script>
+<script src="js/inspector.js?v=7"></script>
+<script src="js/pitch.js?v=7"></script>
+<script src="js/recorder.js?v=7"></script>
+<script src="js/sounds.js?v=7"></script>
+<script src="js/library.js?v=7"></script>
+<script src="js/tour.js?v=7"></script>
+<script src="js/storage.js?v=7"></script>
+<script src="js/mp4fix.js?v=7"></script>
+<script src="js/gif.js?v=7"></script>
+<script src="js/export.js?v=7"></script>
+<script src="js/main.js?v=7"></script>
 </body>
 </html>

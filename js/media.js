@@ -212,7 +212,7 @@ const MediaLib = {
     const m = S.media.get(id);
     if (!m) return;
     if (this.isUsed(id)) {
-      if (!confirm(`"${m.name}" está en tu vídeo. ¿Quitarlo también de la línea de tiempo?`)) return;
+      if (!confirm(T(`"${m.name}" está en tu vídeo. ¿Quitarlo también de la línea de tiempo?`))) return;
       S.project.clips = S.project.clips.filter(c => c.mediaId !== id);
       S.project.audio = S.project.audio.filter(a => a.mediaId !== id);
       if (S.selected && !selItem()) S.selected = null;
@@ -262,6 +262,7 @@ const MediaLib = {
           volume: 1, filter: 'none', adj: { b: 100, c: 100, s: 100 },
           fit: 'blur', transition: 'none', kenburns: m.kind === 'image',
         };
+        if (p.autoTransition && p.clips.length) c.transition = p.autoTransition;
         if (vIndex == null) p.clips.push(c); else p.clips.splice(vIndex++, 0, c);
         last = { type: 'clip', id: c.id };
       }
@@ -332,8 +333,9 @@ const MediaLib = {
 };
 
 function newText(p = {}, start = S.time, dur = 3) {
+  if (p.text) p = Object.assign({}, p, { text: T(p.text) });
   return Object.assign({
-    id: uid(), text: 'Escribe algo', start: Math.max(0, start), dur,
+    id: uid(), text: T('Escribe algo'), start: Math.max(0, start), dur,
     style: 'clasico', font: 'sans', size: 64, color: '#ffffff', x: 0.5, y: 0.5, anim: 'fade',
   }, p, { id: uid(), start: Math.max(0, start), dur });
 }

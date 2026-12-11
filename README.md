@@ -5,6 +5,14 @@ una pista de vídeo, una de texto y una de música. Funciona como Photopea: es u
 pero **los archivos nunca se suben**; se abren y se procesan en el propio navegador.
 
 ## Qué puede hacer
+- Grabar la voz con el micrófono mientras se reproduce el vídeo (cuenta atrás 3-2-1)
+- Filas de voz: la música baja sola mientras suena una voz
+- Velocidad (0,5× a 2×) de clips y audios, manteniendo el tono o no, y cambio de tono (grave/agudo) procesado en local
+- Girar, voltear, acercar y encuadrar arrastrando
+- Fundido al empezar y al acabar, y «Fotos al ritmo de la música»
+- Stickers (emojis, flechas y formas), 5 músicas y 12 efectos de sonido generados en el navegador (libres de derechos)
+- Plantillas de inicio, pantalla completa, mini tutorial, versión en inglés y app instalable que funciona sin internet
+- Exportar para WhatsApp, para compartir o para YouTube; también solo audio (M4A) o GIF
 - Importar vídeos, fotos y música (botón o arrastrando a la ventana)
 - Recortar arrastrando los bordes, dividir (S), duplicar, reordenar arrastrando
 - Transiciones entre clips (disolver, a negro, destello, zoom, deslizar)
@@ -31,6 +39,8 @@ python3 -m http.server 5173
 y abrir http://localhost:5173
 
 ## Publicarlo
+Al publicar cambios, sube el número `?v=` de `index.html` (y el de `js/pitch.js`) para que nadie se quede con archivos viejos en caché.
+
 Son archivos estáticos (HTML, CSS y JS, sin dependencias ni compilación). Sirve cualquier hosting estático:
 GitHub Pages, Netlify (arrastrar la carpeta a app.netlify.com/drop), Vercel, Cloudflare Pages…
 
@@ -39,4 +49,4 @@ GitHub Pages, Netlify (arrastrar la carpeta a app.netlify.com/drop), Vercel, Clo
   y la pestaña debe quedarse abierta.
 - Los filtros usan `ctx.filter` del canvas; en navegadores que no lo soportan se ignoran.
 - Estructura: `js/state.js` (estado e historial), `media.js` (importar), `player.js` (reproducción y dibujo),
-  `timeline.js`, `inspector.js` (panel de propiedades), `export.js`, `mp4fix.js`, `storage.js` (autoguardado y archivos .clipo), `main.js` (arranque y atajos).
+  `timeline.js`, `inspector.js` (panel de propiedades), `export.js`, `mp4fix.js`, `storage.js` (autoguardado y archivos .clipo), `pitch.js` + `pitch-worker.js` (tono), `recorder.js` (grabar voz), `sounds.js` + `library.js` (sonidos y stickers), `gif.js`, `tour.js` (tutorial y plantillas), `i18n.js` (inglés), `sw.js` (app sin conexión), `main.js` (arranque y atajos).

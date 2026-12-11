@@ -121,6 +121,8 @@ const ProjectIO = {
       if (b.dataset.pm === 'save') this.saveFile();
       else if (b.dataset.pm === 'open') $('#projectInput').click();
       else if (b.dataset.pm === 'new') this.newProject();
+      else if (b.dataset.pm === 'tour') Tour.start();
+      else if (b.dataset.pm === 'install' && App.installPrompt) { App.installPrompt.prompt(); App.installPrompt = null; $('#pmInstall').hidden = true; }
     });
     $('#projectInput').addEventListener('change', e => {
       const f = e.target.files[0];
@@ -151,9 +153,9 @@ const ProjectIO = {
   },
 
   async newProject() {
-    if (this.hasContent() && !confirm('¿Empezar un proyecto nuevo? El actual se borrará de este navegador.\n\nSi quieres conservarlo, antes usa «Guardar proyecto».')) return;
+    if (this.hasContent() && !confirm(T('¿Empezar un proyecto nuevo? El actual se borrará de este navegador.\n\nSi quieres conservarlo, antes usa «Guardar proyecto».'))) return;
     this.resetEditor();
-    $('#projectName').value = 'Mi vídeo';
+    $('#projectName').value = T('Mi vídeo');
     await Store.clear();
     History.reset();
     App.refresh();
@@ -185,7 +187,7 @@ const ProjectIO = {
   async restore() {
     let data = null;
     try { data = await Store.loadCurrent(); } catch (e) { Store.fail(e); return; }
-    if (!data) { Store.status('saved'); return; }
+    if (!data) { Store.status('saved'); Tour.maybeStart(); return; }
     const { meta, recs } = data;
     const byId = new Map(recs.map(r => [r.id, r]));
     const ids = (meta.media || []).filter(id => byId.has(id));
@@ -194,7 +196,7 @@ const ProjectIO = {
       return r.file instanceof File ? r.file : new File([r.file], r.name, { type: r.type });
     });
     const p = meta.project || newProject();
-    if (!files.length && !p.texts.length) { Store.status('saved'); return; }
+    if (!files.length && !p.texts.length) { Store.status('saved'); Tour.maybeStart(); return; }
     toast('Recuperando tu proyecto…', 'info', 2000);
     await this.load(p, meta.name, files, ids, false);
     Store.status('saved');
@@ -234,7 +236,7 @@ const ProjectIO = {
       if (String.fromCharCode(...pre.slice(0, 8)) !== MAGIC) throw new Error('no es un proyecto');
       const len = new DataView(pre.buffer).getUint32(8);
       const header = JSON.parse(await file.slice(12, 12 + len).text());
-      if (this.hasContent() && !confirm(`¿Abrir «${header.name}»? Se cerrará el proyecto actual.\n\nSi quieres conservarlo, antes usa «Guardar proyecto».`)) return;
+      if (this.hasContent() && !confirm(T(`¿Abrir «${header.name}»? Se cerrará el proyecto actual.\n\nSi quieres conservarlo, antes usa «Guardar proyecto».`))) return;
       let off = 12 + len;
       const files = [], ids = [];
       for (const mm of header.media || []) {

@@ -63,6 +63,14 @@ const ICONS = {
   filenew: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 12v6M9 15h6"/>',
   vol1: '<path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
+  rotl: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+  rotr: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+  flip: '<path d="M12 3v18"/><path d="M8 7 3 12l5 5V7zM16 7l5 5-5 5V7z"/>',
+  mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8 21h8"/>',
+  expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+  smile: '<circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/>',
+  wave: '<path d="M2 12h2l2-6 3 12 3-9 3 6 2-3h5"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
   heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/>',
 };
 const icon = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
@@ -121,6 +129,11 @@ const TEXT_ANIMS = [
   { id: 'type', name: 'Escribir' },
 ];
 
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const PITCH_PRESETS = [
+  { v: -7, name: 'Monstruo' }, { v: -4, name: 'Grave' }, { v: 0, name: 'Normal' }, { v: 4, name: 'Agudo' }, { v: 8, name: 'Ardilla' },
+];
+
 const COLORS = ['#ffffff', '#111111', '#facc15', '#fb923c', '#f472b6', '#a78bfa', '#22d3ee', '#4ade80', '#f87171'];
 const BG_COLORS = ['#000000', '#ffffff', '#1e1b4b', '#0f172a', '#7c3aed', '#db2777', '#f59e0b', '#059669'];
 
@@ -149,8 +162,11 @@ const S = {
   exporting: false,
 };
 
-const clipDur = c => c.out - c.in;
-const itemDur = (type, it) => (type === 'text' ? it.dur : it.out - it.in);
+/* Velocidad: las fotos no tienen; vídeos y audios sí (1 = normal) */
+const spd = it => (it && it.kind !== 'image' && it.speed > 0 ? it.speed : 1);
+const clipDur = c => (c.out - c.in) / spd(c);
+const aDur = a => (a.out - a.in) / spd(a);
+const itemDur = (type, it) => (type === 'text' ? it.dur : type === 'clip' ? clipDur(it) : aDur(it));
 const itemStart = (type, it) => it.start;
 
 function layout() {
@@ -161,7 +177,7 @@ function layout() {
 
 function totalDuration() {
   let d = layout();
-  for (const a of S.project.audio) d = Math.max(d, a.start + a.out - a.in);
+  for (const a of S.project.audio) d = Math.max(d, a.start + aDur(a));
   for (const x of S.project.texts) d = Math.max(d, x.start + x.dur);
   return d;
 }
@@ -173,8 +189,34 @@ function findItem(type, id) { return listFor(type).find(x => x.id === id) || nul
 function selItem() { return S.selected ? findItem(S.selected.type, S.selected.id) : null; }
 
 /* ---------- Filas de audio (las elige el usuario) ---------- */
+/* Rellena con valores por defecto lo que no exista (proyectos guardados con versiones anteriores) */
+function normalizeProject(p = S.project) {
+  p.clips = p.clips || []; p.audio = p.audio || []; p.texts = p.texts || [];
+  for (const c of p.clips) {
+    if (!(c.speed > 0)) c.speed = 1;
+    if (c.rot == null) c.rot = 0;
+    if (c.flip == null) c.flip = false;
+    if (!(c.zoom >= 1)) c.zoom = 1;
+    if (c.px == null) c.px = 0;
+    if (c.py == null) c.py = 0;
+    if (c.volume == null) c.volume = 1;
+    if (!c.adj) c.adj = { b: 100, c: 100, s: 100 };
+    if (!c.fit) c.fit = 'blur';
+    if (!c.transition) c.transition = 'none';
+  }
+  for (const a of p.audio) {
+    if (!(a.speed > 0)) a.speed = 1;
+    if (a.pitch == null) a.pitch = 0;
+    if (a.volume == null) a.volume = 1;
+  }
+  for (const x of p.texts) if (x.rot == null) x.rot = 0;
+  if (p.fades == null) p.fades = false;
+  return p;
+}
+
 function ensureTracks() {
   const p = S.project;
+  normalizeProject(p);
   if (!Array.isArray(p.audioTracks) || !p.audioTracks.length) p.audioTracks = [{ id: uid(), name: 'Audio 1', muted: false }];
   const ids = new Set(p.audioTracks.map(t => t.id));
   for (const a of p.audio) if (!ids.has(a.track)) a.track = p.audioTracks[0].id;
@@ -191,7 +233,7 @@ function addTrack(name) {
 function trackIntervals(trackId, selfId) {
   return S.project.audio
     .filter(a => a.track === trackId && a.id !== selfId)
-    .map(a => [a.start, a.start + a.out - a.in])
+    .map(a => [a.start, a.start + aDur(a)])
     .sort((x, y) => x[0] - y[0]);
 }
 function audioFree(trackId, start, end, selfId) {
@@ -217,7 +259,7 @@ function fitInTrack(trackId, start, dur, selfId) {
 /* Coloca un audio: en la fila pedida (hueco más cercano), o en la primera libre, o en una nueva */
 function placeAudio(a, pref) {
   ensureTracks();
-  const dur = a.out - a.in;
+  const dur = aDur(a);
   if (pref === 'new') { a.track = addTrack().id; return; }
   if (pref) { a.track = pref; a.start = fitInTrack(pref, a.start, dur, a.id); return; }
   for (const t of S.project.audioTracks) {

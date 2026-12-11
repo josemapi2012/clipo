@@ -7,7 +7,8 @@
 const Player = {
   els: new Map(),   // id de clip/audio -> { el, mediaId, src, gain }
   dirty: true,
-  hit: [],          // cajas de los textos dibujados (para arrastrarlos)
+  hit: [],
+  disp: {},          // tamaño con el que se dibujó cada clip (para encuadrarlo arrastrando)          // cajas de los textos dibujados (para arrastrarlos)
   guide: null,
   t0: 0, w0: 0, waitSince: 0,
   muted: false,
@@ -80,23 +81,27 @@ const Player = {
   setVolume(v) { this.volume = clamp(v, 0, 1); if (this.volume > 0) this.muted = false; this.applyMonitor(); },
   applyMonitor() {
     if (!this.monitor) return;
-    this.monitor.gain.value = S.exporting || this.muted ? 0 : this.volume * this.volume;
+    const silent = S.exporting || this.muted || (S.recording && !Recorder.hear);
+    this.monitor.gain.value = silent ? 0 : this.volume * this.volume;
   },
 
   elFor(item, tag) {
+    const m = S.media.get(item.mediaId);
+    if (!m) return null;
+    // Audio con el tono cambiado: se usa la versión procesada (si aún no está, se prepara)
+    const src = tag === 'audio' && item.pitch ? Pitch.url(m, item.pitch) : m.url;
     let e = this.els.get(item.id);
-    if (e && e.mediaId !== item.mediaId) { this.dropEl(item.id); e = null; }
+    if (e && (e.mediaId !== item.mediaId || e.srcUrl !== src)) { this.dropEl(item.id); e = null; }
+    if (!src) return null;
     if (!e) {
-      const m = S.media.get(item.mediaId);
-      if (!m) return null;
       const el = document.createElement(tag);
       el.preload = 'auto';
       el.playsInline = true;
-      el.src = m.url;
+      el.src = src;
       el.addEventListener('seeked', () => { this.dirty = true; });
       el.addEventListener('loadeddata', () => { this.dirty = true; });
       this.pool.appendChild(el);
-      e = { el, mediaId: item.mediaId, src: null, gain: null };
+      e = { el, mediaId: item.mediaId, srcUrl: src, src: null, gain: null };
       this.els.set(item.id, e);
     }
     if (!e.gain && this.actx) {
@@ -162,6 +167,8 @@ const Player = {
   ui() {
     const b = $('#btnPlay');
     b.innerHTML = icon(S.playing ? 'pause' : 'play');
+    const f = $('#fsPlay');
+    if (f) f.innerHTML = icon(S.playing ? 'pause' : 'play');
     b.title = S.playing ? 'Pausa (Espacio)' : 'Reproducir (Espacio)';
   },
 
@@ -204,7 +211,7 @@ const Player = {
       const local = S.time - c.start;
       if (local < 0 || local > clipDur(c)) continue;
       const m = S.media.get(c.mediaId);
-      if (!m || c.in + local >= m.duration - 0.1) continue;
+      if (!m || c.in + local * spd(c) >= m.duration - 0.1) continue;
       const e = this.els.get(c.id);
       if (!e || e.el.seeking || e.el.readyState < 3) w = true;
     }
@@ -235,10 +242,15 @@ const Player = {
   },
 
   sync(t, playing) {
+    const p = S.project;
     const sc = this.scene(t);
     const vis = new Set([sc.a, sc.b].filter(Boolean).map(c => c.id));
+    const tracks = p.audioTracks || [];
+    const mutedTracks = new Set(tracks.filter(x => x.muted).map(x => x.id));
+    const voiceTracks = new Set(tracks.filter(x => x.voice).map(x => x.id));
+    const duck = 1 - 0.75 * this.duckAt(t, voiceTracks, mutedTracks);
 
-    for (const c of S.project.clips) {
+    for (const c of p.clips) {
       if (c.kind !== 'video') continue;
       const isVis = vis.has(c.id);
       const soon = !isVis && c.start - t > 0 && c.start - t < 2.5;
@@ -250,20 +262,19 @@ const Player = {
       const e = this.elFor(c, 'video');
       if (!e) continue;
       const m = S.media.get(c.mediaId);
-      const local = t - c.start;
+      const local = t - c.start, sp = spd(c);
       const maxT = Math.max(0, m.duration - 0.04);
-      const raw = c.in + local;
+      const raw = c.in + local * sp;
       const shouldPlay = playing && isVis && local >= 0 && raw < maxT;
-      this.drive(e.el, clamp(raw, c.in, maxT), shouldPlay);
-      let g = c.volume;
+      this.drive(e.el, clamp(raw, c.in, maxT), shouldPlay, sp, true);
+      let g = c.volume * duck;
       if (local < 0 || !isVis) g = 0;
       else if (local > clipDur(c)) g *= clamp(1 - (local - clipDur(c)) / 0.35, 0, 1);
       this.setGain(e, g);
     }
 
-    const mutedTracks = new Set((S.project.audioTracks || []).filter(t => t.muted).map(t => t.id));
-    for (const a of S.project.audio) {
-      const d = a.out - a.in;
+    for (const a of p.audio) {
+      const d = aDur(a), sp = spd(a);
       const local = t - a.start;
       const isVis = local >= 0 && local < d;
       const soon = local < 0 && local > -2.5;
@@ -276,22 +287,52 @@ const Player = {
       if (!e) continue;
       const m = S.media.get(a.mediaId);
       const maxT = Math.max(0, m.duration - 0.04);
-      const raw = a.in + local;
-      this.drive(e.el, clamp(raw, a.in, maxT), playing && isVis && raw < maxT);
+      const raw = a.in + local * sp;
+      this.drive(e.el, clamp(raw, a.in, maxT), playing && isVis && raw < maxT, sp, a.keepPitch !== false);
       let g = a.volume;
       if (a.fadeIn) g *= clamp(local / Math.min(1.5, d / 3), 0, 1);
       if (a.fadeOut) g *= clamp((d - local) / Math.min(2.5, d / 3), 0, 1);
+      if (!voiceTracks.has(a.track)) g *= duck;
       this.setGain(e, isVis && !mutedTracks.has(a.track) ? g : 0);
     }
+
+    // Fundido de todo el sonido al empezar y al acabar
+    if (this.master) this.master.gain.value = this.fadeAt(t);
   },
 
-  drive(el, desired, shouldPlay) {
+  /* 0 = no suena ninguna voz, 1 = hay una voz sonando (con subida y bajada suaves) */
+  duckAt(t, voiceTracks, mutedTracks) {
+    if (!voiceTracks.size) return 0;
+    let d = 0;
+    for (const a of S.project.audio) {
+      if (!voiceTracks.has(a.track) || mutedTracks.has(a.track)) continue;
+      const s = a.start, e = s + aDur(a);
+      if (t >= s && t <= e) return 1;
+      if (t < s && t > s - 0.3) d = Math.max(d, 1 - (s - t) / 0.3);
+      if (t > e && t < e + 0.6) d = Math.max(d, 1 - (t - e) / 0.6);
+    }
+    return d;
+  },
+
+  /* Fundido al principio y al final del vídeo (1 = normal, 0 = negro / silencio) */
+  fadeAt(t) {
+    if (!S.project.fades) return 1;
+    const total = totalDuration();
+    const F = Math.min(1, total / 4);
+    if (!F) return 1;
+    return clamp(Math.min(t / F, (total - t) / F), 0, 1);
+  },
+
+  drive(el, desired, shouldPlay, rate = 1, keepPitch = true) {
+    if (el.playbackRate !== rate) el.playbackRate = rate;
+    if ('preservesPitch' in el) { if (el.preservesPitch !== keepPitch) el.preservesPitch = keepPitch; }
+    else { el.webkitPreservesPitch = keepPitch; el.mozPreservesPitch = keepPitch; }
     if (shouldPlay) {
       if (el.paused) {
         if (Math.abs(el.currentTime - desired) > 0.05) el.currentTime = desired;
-        const p = el.play();
-        if (p && p.catch) p.catch(() => {});
-      } else if (!el.seeking && Math.abs(el.currentTime - desired) > 0.3) {
+        const pr = el.play();
+        if (pr && pr.catch) pr.catch(() => {});
+      } else if (!el.seeking && Math.abs(el.currentTime - desired) > 0.3 * Math.max(1, rate)) {
         el.currentTime = desired;
       }
     } else {
@@ -311,6 +352,8 @@ const Player = {
     if (sc.b) this.drawTransition(sc, t);
     else if (sc.a) this.drawClip(sc.a, t);
     this.drawTexts(t);
+    const fade = this.fadeAt(t);
+    if (fade < 1) { ctx.globalAlpha = 1 - fade; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
     if (!S.exporting) this.drawOverlay();
     ctx.restore();
   },
@@ -361,6 +404,10 @@ const Player = {
     }
     const ctx = this.ctx, W = this.canvas.width, H = this.canvas.height;
     const local = t - c.start;
+    const rot = (((c.rot || 0) % 360) + 360) % 360;
+    const rad = rot * Math.PI / 180;
+    const side = rot === 90 || rot === 270;
+    const ew = side ? sh : sw, eh = side ? sw : sh;   // tamaño ya girado
     let scale = o.scale || 1;
     if (c.kind === 'image' && c.kenburns) scale *= 1 + 0.1 * clamp(local / clipDur(c), 0, 1);
 
@@ -368,24 +415,33 @@ const Player = {
     ctx.globalAlpha = o.alpha == null ? 1 : clamp(o.alpha, 0, 1);
     ctx.translate(W / 2 + (o.dx || 0) * W, H / 2);
     ctx.scale(scale, scale);
-    ctx.translate(-W / 2, -H / 2);
     const f = this.filterOK ? filterCSS(c) : 'none';
 
     if (c.fit === 'blur') {
       const bw = this.blurC.width, bh = this.blurC.height, bx = this.blurX;
-      const s = Math.max(bw / sw, bh / sh);
+      const s2 = Math.max(bw / ew, bh / eh);
       bx.clearRect(0, 0, bw, bh);
+      bx.save();
       if (this.filterOK) bx.filter = `blur(${(bw / 36).toFixed(1)}px)`;
-      bx.drawImage(src, (bw - sw * s) / 2, (bh - sh * s) / 2, sw * s, sh * s);
+      bx.translate(bw / 2, bh / 2);
+      bx.rotate(rad);
+      bx.drawImage(src, -sw * s2 / 2, -sh * s2 / 2, sw * s2, sh * s2);
+      bx.restore();
       if (this.filterOK) ctx.filter = (f === 'none' ? '' : f + ' ') + 'brightness(0.72)';
       ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(this.blurC, -W * 0.06, -H * 0.06, W * 1.12, H * 1.12);
-      if (!this.filterOK) { ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.fillRect(0, 0, W, H); }
+      ctx.drawImage(this.blurC, -W * 0.56, -H * 0.56, W * 1.12, H * 1.12);
+      if (!this.filterOK) { ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.fillRect(-W / 2, -H / 2, W, H); }
     }
-    const s = c.fit === 'cover' ? Math.max(W / sw, H / sh) : Math.min(W / sw, H / sh);
-    const dw = sw * s, dh = sh * s;
+    let s = c.fit === 'cover' ? Math.max(W / ew, H / eh) : Math.min(W / ew, H / eh);
+    s *= c.zoom || 1;
+    const dw = ew * s, dh = eh * s;
+    this.disp[c.id] = { dw, dh };
+    // Encuadre: con zoom se puede mover la imagen sin dejar huecos
+    ctx.translate((c.px || 0) * Math.max(0, (dw - W) / 2), (c.py || 0) * Math.max(0, (dh - H) / 2));
+    ctx.rotate(rad);
+    if (c.flip) ctx.scale(-1, 1);
     ctx.filter = f;
-    ctx.drawImage(src, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    ctx.drawImage(src, -sw * s / 2, -sh * s / 2, sw * s, sh * s);
     ctx.restore();
   },
 
@@ -406,7 +462,9 @@ const Player = {
   drawText(x, local) {
     const ctx = this.ctx, W = this.canvas.width, H = this.canvas.height;
     const u = Math.min(W, H) / 720;
-    const font = FONTS.find(f => f.id === x.font) || FONTS[0];
+    const font = x.style === 'sticker'
+      ? { css: '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", system-ui, sans-serif', weight: 400 }
+      : FONTS.find(f => f.id === x.font) || FONTS[0];
     const size = x.size * u;
     let txt = (x.text || '').trim() ? x.text : ' ';
     if (x.style === 'titulo' || x.style === 'contorno') txt = txt.toUpperCase();
@@ -448,6 +506,7 @@ const Player = {
     ctx.globalAlpha = alpha;
     sc *= fit;
     ctx.translate(cx, cy);
+    if (x.rot) ctx.rotate(x.rot * Math.PI / 180);
     ctx.scale(sc, sc);
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
@@ -489,6 +548,11 @@ const Player = {
           ctx.strokeText(part, lx, ly);
           ctx.fillStyle = '#ffffff'; ctx.fillText(part, lx, ly);
           ctx.shadowBlur = size * 0.25; ctx.fillText(part, lx, ly);
+          ctx.shadowColor = 'transparent';
+          break;
+        case 'sticker':
+          ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = size * 0.12; ctx.shadowOffsetY = size * 0.05;
+          ctx.fillStyle = color; ctx.fillText(part, lx, ly);
           ctx.shadowColor = 'transparent';
           break;
         case 'titulo':
@@ -540,6 +604,7 @@ const Player = {
   },
   onDown(e) {
     this.ensureAudio();
+    if (document.fullscreenElement) { this.toggle(); return; }
     const p = this.toCanvas(e);
     const h = this.hitTest(p);
     if (h) {
@@ -550,14 +615,33 @@ const Player = {
       this.canvas.setPointerCapture(e.pointerId);
       return;
     }
+    const c = this.clipUnder();
+    if (!S.selected || !c || S.selected.id !== c.id) App.select(c ? 'clip' : null, c ? c.id : null);
+    if (c && (c.zoom || 1) > 1) {
+      this.pan = { id: c.id, sx: p.x, sy: p.y, ox: c.px || 0, oy: c.py || 0, moved: false };
+      this.canvas.setPointerCapture(e.pointerId);
+    }
+  },
+  clipUnder() {
     const sc = this.scene(S.time);
-    const c = sc.b && (sc.p >= 0.5 || !sc.a) ? sc.b : sc.a;
-    App.select(c ? 'clip' : null, c ? c.id : null);
+    return sc.b && (sc.p >= 0.5 || !sc.a) ? sc.b : sc.a || null;
   },
   onMove(e) {
     const p = this.toCanvas(e);
+    if (this.pan) {
+      const c = S.project.clips.find(x => x.id === this.pan.id), d = c && this.disp[c.id];
+      if (!c || !d) return;
+      const W = this.canvas.width, H = this.canvas.height;
+      const rx = Math.max(1, (d.dw - W) / 2), ry = Math.max(1, (d.dh - H) / 2);
+      c.px = clamp(this.pan.ox + (p.x - this.pan.sx) / rx, -1, 1);
+      c.py = clamp(this.pan.oy + (p.y - this.pan.sy) / ry, -1, 1);
+      this.pan.moved = true;
+      this.dirty = true;
+      return;
+    }
     if (!this.drag) {
-      this.canvas.style.cursor = this.hitTest(p) ? 'move' : 'default';
+      const c = this.clipUnder();
+      this.canvas.style.cursor = this.hitTest(p) ? 'move' : (c && (c.zoom || 1) > 1 ? 'grab' : 'default');
       return;
     }
     const d = this.drag, x = S.project.texts.find(o => o.id === d.id);
@@ -573,6 +657,12 @@ const Player = {
     this.dirty = true;
   },
   onUp() {
+    if (this.pan) {
+      const moved = this.pan.moved;
+      this.pan = null;
+      if (moved) { commit(); Inspector.render(); }
+      return;
+    }
     if (!this.drag) return;
     const moved = this.drag.moved;
     this.drag = null; this.guide = null; this.dirty = true;
